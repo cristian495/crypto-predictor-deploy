@@ -28,26 +28,42 @@ if [ ! -d "${STRAT_DIR}" ]; then
 fi
 
 mkdir -p "${STRAT_DATA}"
-cd "${STRAT_DIR}"
+
+# Cómo se invoca cada script de la estrategia.
+# - Estrategias-paquete (con __init__.py, imports absolutos): se corren como módulo
+#   desde el engine root → "python -m <strategy>.<script>". No necesitan tocar sys.path.
+# - Estrategias legacy (scripts sueltos, imports planos): "cd <dir> && python <script>.py".
+# Lista de estrategias ya migradas a paquete (buy_the_dip es la referencia).
+PACKAGE_STRATEGIES=" buy_the_dip downtrend_breakout "
+
+# run_script <script_sin_py> <args...>
+run_script() {
+  local script="$1"; shift
+  if [[ "${PACKAGE_STRATEGIES}" == *" ${STRATEGY} "* ]]; then
+    ( cd "${ENGINE_DIR}" && python -m "${STRATEGY}.${script}" "$@" )
+  else
+    ( cd "${STRAT_DIR}" && python "${script}.py" "$@" )
+  fi
+}
 
 ts() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
 
 case "${1:-}" in
   scan)
     echo "[$(ts)] [${STRATEGY}] scan: live_signals"
-    python live_signals.py --log-path "${LOG_PATH}"
+    run_script live_signals --log-path "${LOG_PATH}"
     ;;
   resolve)
     echo "[$(ts)] [${STRATEGY}] resolve: resolve_signals"
     ARGS=(--log-path "${LOG_PATH}" --results-path "${RESULTS_PATH}" --summary-path "${SUMMARY_PATH}")
     [ -f "${BACKTEST_JSON}" ] && ARGS+=(--backtest-json "${BACKTEST_JSON}")
-    python resolve_signals.py "${ARGS[@]}"
+    run_script resolve_signals "${ARGS[@]}"
     ;;
   export)
-    # Genera backtest/signals/portfolio JSON al volumen compartido (los sirve la UI).
+    # Genera backtest/portfolio JSON al volumen compartido (los sirve la UI).
     # La UI los pide en /data/<STRATEGY>/*.json. Pesado: se corre 1x/dia, no cada hora.
     echo "[$(ts)] [${STRATEGY}] export: export_frontend_data -> ${STRAT_DATA}"
-    python export_frontend_data.py --out-dir "${STRAT_DATA}"
+    run_script export_frontend_data --out-dir "${STRAT_DATA}"
     ;;
   *)
     echo "uso: run-task.sh {scan|resolve|export}   (estrategia via STRATEGY=<nombre>)" >&2
